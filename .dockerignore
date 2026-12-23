@@ -1,0 +1,16 @@
+**
+!go.mod
+!go.sum
+!main.go
+!cmd/**/*.go
+!config/*.go
+!config/config.yml
+!node/**/*.go
+!rpc/**/*.go
+!store/**/*.go
+!sync/**/*.go
+!test/**/*.go
+!types/**/*.go
+!util/**/*.go
+!virtualfilter/**/*.go
+**/*_test.go

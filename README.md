@@ -7,6 +7,21 @@ Implementation of an Ethereum Infura equivalent public RPC service on Conflux Ne
 [1]: https://img.shields.io/badge/license-MIT-blue.svg
 [2]: LICENSE
 
+### Try Confura on Testnet
+
+With Docker Engine 25+ and Compose 2.24+ running, execute from the repository root:
+
+```sh
+docker compose up -d
+docker compose ps
+```
+
+Compose builds Confura locally and starts both RPC proxies and their node managers.
+No Go installation, database, or `.env` is required. Once healthy, use Core at
+`http://127.0.0.1:22537` and eSpace at `http://127.0.0.1:28545`.
+See the [Docker quick start](doc/DEPLOY.md#docker-quick-start) for sample requests,
+the complete stack, and upgrade instructions.
+
 ### Why Confura
 
 Comparatively running your full node, Confura makes it easy to build a high performance, scalable and available RPC service by providing some augmented features.
