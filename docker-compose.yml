@@ -1,3 +1,4 @@
+# Run docker compose up -d to start both RPC endpoints.
 x-confura: &confura
   build: .
   image: ${COMPOSE_PROJECT_NAME}-confura:local
@@ -8,16 +9,12 @@ x-confura: &confura
       required: false
   logging:
     driver: json-file
-    options: {max-size: "10m", max-file: "3"}
-
-x-health: &health
-  interval: 10s
-  timeout: 5s
-  retries: 5
-  start_period: 20s
-  start_interval: 2s
+    options:
+      max-size: "10m"
+      max-file: "3"
 
 services:
+  # Log and filter nodes default to the standard nodes for each space.
   node-management:
     <<: *confura
     command: nm --cfx
@@ -26,7 +23,11 @@ services:
       INFURA_NODE_LOGNODES: ${INFURA_NODE_LOGNODES:-${INFURA_NODE_URLS:-https://test.confluxrpc.com}}
       INFURA_NODE_FILTERNODES: ${INFURA_NODE_FILTERNODES:-${INFURA_NODE_URLS:-https://test.confluxrpc.com}}
     healthcheck:
-      <<: *health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
       test: >-
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"node_listAll","params":[]}'
@@ -40,24 +41,34 @@ services:
       INFURA_NODE_ETHLOGNODES: ${INFURA_NODE_ETHLOGNODES:-${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}}
       INFURA_NODE_ETHFILTERNODES: ${INFURA_NODE_ETHFILTERNODES:-${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}}
     healthcheck:
-      <<: *health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
       test: >-
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"node_listAll","params":[]}'
         http://127.0.0.1:28530 | grep -q '"result"'
 
+  # Each proxy uses gRPC first and HTTP for fallback and route snapshots.
   rpc-proxy:
     <<: *confura
     command: rpc --cfx
     ports:
       - "${CONFURA_BIND_IP:-127.0.0.1}:${CONFURA_CORE_PORT:-22537}:22537"
     depends_on:
-      node-management: {condition: service_healthy}
+      node-management:
+        condition: service_healthy
     environment:
       INFURA_NODE_ROUTER_NODERPCURLPROTO: node-management:22531
       INFURA_NODE_ROUTER_NODERPCURL: http://node-management:22530
     healthcheck:
-      <<: *health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
       test: >-
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"cfx_epochNumber","params":[]}'
@@ -69,12 +80,17 @@ services:
     ports:
       - "${CONFURA_BIND_IP:-127.0.0.1}:${CONFURA_ETH_PORT:-28545}:28545"
     depends_on:
-      ethnode-management: {condition: service_healthy}
+      ethnode-management:
+        condition: service_healthy
     environment:
       INFURA_NODE_ROUTER_ETHNODERPCURLPROTO: ethnode-management:28531
       INFURA_NODE_ROUTER_ETHNODERPCURL: http://ethnode-management:28530
     healthcheck:
-      <<: *health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
       test: >-
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}'
