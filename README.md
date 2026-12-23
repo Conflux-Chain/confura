@@ -16,11 +16,11 @@ docker compose up -d
 docker compose ps
 ```
 
-Compose builds Confura locally and starts both RPC proxies and their node managers.
-No Go installation, database, or `.env` is required. Once healthy, use Core at
+Compose builds Confura locally and starts all 12 services, including MySQL and both
+chain indexers. Check available disk space before starting. No Go installation or
+`.env` is required. Once healthy, use Core at
 `http://127.0.0.1:22537` and eSpace at `http://127.0.0.1:28545`.
-See the [Docker quick start](doc/DEPLOY.md#docker-quick-start) for sample requests,
-the complete stack, and upgrade instructions.
+See the [Docker quick start](doc/DEPLOY.md#docker-quick-start) for sample requests and upgrade instructions.
 
 ### Why Confura
 

@@ -1,27 +1,24 @@
-# Run docker compose up -d to start both RPC endpoints.
-x-confura: &confura
-  build: .
-  image: ${COMPOSE_PROJECT_NAME}-confura:local
-  pull_policy: build
-  restart: unless-stopped
-  env_file:
-    - path: .env
-      required: false
-  logging:
-    driver: json-file
-    options:
-      max-size: "10m"
-      max-file: "3"
-
 services:
-  # Log and filter nodes default to the standard nodes for each space.
+  # Node managers. Log and filter nodes inherit the RPC URL unless overridden.
   node-management:
-    <<: *confura
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: nm --cfx
+    restart: unless-stopped
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
-      INFURA_NODE_URLS: ${INFURA_NODE_URLS:-https://test.confluxrpc.com}
-      INFURA_NODE_LOGNODES: ${INFURA_NODE_LOGNODES:-${INFURA_NODE_URLS:-https://test.confluxrpc.com}}
-      INFURA_NODE_FILTERNODES: ${INFURA_NODE_FILTERNODES:-${INFURA_NODE_URLS:-https://test.confluxrpc.com}}
+      - INFURA_NODE_URLS=${INFURA_NODE_URLS:-https://test.confluxrpc.com}
+      - INFURA_NODE_LOGNODES=${INFURA_NODE_LOGNODES:-${INFURA_NODE_URLS:-https://test.confluxrpc.com}}
+      - INFURA_NODE_FILTERNODES=${INFURA_NODE_FILTERNODES:-${INFURA_NODE_URLS:-https://test.confluxrpc.com}}
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
     healthcheck:
       interval: 10s
       timeout: 5s
@@ -32,14 +29,31 @@ services:
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"node_listAll","params":[]}'
         http://127.0.0.1:22530 | grep -q '"result"'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   ethnode-management:
-    <<: *confura
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: nm --eth
+    restart: unless-stopped
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
-      INFURA_NODE_ETHURLS: ${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}
-      INFURA_NODE_ETHLOGNODES: ${INFURA_NODE_ETHLOGNODES:-${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}}
-      INFURA_NODE_ETHFILTERNODES: ${INFURA_NODE_ETHFILTERNODES:-${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}}
+      - INFURA_NODE_ETHURLS=${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}
+      - INFURA_NODE_ETHLOGNODES=${INFURA_NODE_ETHLOGNODES:-${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}}
+      - INFURA_NODE_ETHFILTERNODES=${INFURA_NODE_ETHFILTERNODES:-${INFURA_NODE_ETHURLS:-https://evmtestnet.confluxrpc.com}}
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
     healthcheck:
       interval: 10s
       timeout: 5s
@@ -50,19 +64,152 @@ services:
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"node_listAll","params":[]}'
         http://127.0.0.1:28530 | grep -q '"result"'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # Each proxy uses gRPC first and HTTP for fallback and route snapshots.
+  # Blockchain sync
+  chain-sync:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
+    command: sync --db
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
+      - INFURA_STORE_MYSQL_ENABLED=true
+      - INFURA_STORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_cfx?parseTime=true
+      - INFURA_CFX_HTTP=${INFURA_CFX_HTTP:-https://test.confluxrpc.com}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ethchain-sync:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
+    command: sync --eth
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
+      - INFURA_ETHSTORE_MYSQL_ENABLED=true
+      - INFURA_ETHSTORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_eth?parseTime=true
+      - INFURA_ETH_HTTP=${INFURA_ETH_HTTP:-https://evmtestnet.confluxrpc.com}
+      - INFURA_SYNC_ETH_FROMBLOCK=${INFURA_SYNC_ETH_FROMBLOCK:-36935000}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Virtual filters
+  virtual-filter:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
+    command: vf --cfx
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
+      - INFURA_STORE_MYSQL_ENABLED=true
+      - INFURA_STORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_cfx?parseTime=true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ethvirtual-filter:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
+    command: vf --eth
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
+      - INFURA_ETHSTORE_MYSQL_ENABLED=true
+      - INFURA_ETHSTORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_eth?parseTime=true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # RPC proxies. Use gRPC first and HTTP for fallback and snapshots.
   rpc-proxy:
-    <<: *confura
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: rpc --cfx
     ports:
       - "${CONFURA_BIND_IP:-127.0.0.1}:${CONFURA_CORE_PORT:-22537}:22537"
+    restart: unless-stopped
     depends_on:
       node-management:
         condition: service_healthy
+      db:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+      virtual-filter:
+        condition: service_started
+    env_file:
+      - path: .env
+        required: false
     environment:
-      INFURA_NODE_ROUTER_NODERPCURLPROTO: node-management:22531
-      INFURA_NODE_ROUTER_NODERPCURL: http://node-management:22530
+      - INFURA_NODE_ROUTER_NODERPCURLPROTO=node-management:22531
+      - INFURA_NODE_ROUTER_NODERPCURL=http://node-management:22530
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
+      - INFURA_STORE_MYSQL_ENABLED=true
+      - INFURA_STORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_cfx?parseTime=true
+      - INFURA_VIRTUALFILTERS_CLIENT_ENABLED=true
+      - INFURA_VIRTUALFILTERS_CLIENT_SERVICERPCURL=http://virtual-filter:42537
     healthcheck:
       interval: 10s
       timeout: 5s
@@ -73,18 +220,42 @@ services:
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"cfx_epochNumber","params":[]}'
         http://127.0.0.1:22537 | grep -q '"result":"0x'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   ethrpc-proxy:
-    <<: *confura
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: rpc --eth
     ports:
       - "${CONFURA_BIND_IP:-127.0.0.1}:${CONFURA_ETH_PORT:-28545}:28545"
+    restart: unless-stopped
     depends_on:
       ethnode-management:
         condition: service_healthy
+      db:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+      ethvirtual-filter:
+        condition: service_started
+    env_file:
+      - path: .env
+        required: false
     environment:
-      INFURA_NODE_ROUTER_ETHNODERPCURLPROTO: ethnode-management:28531
-      INFURA_NODE_ROUTER_ETHNODERPCURL: http://ethnode-management:28530
+      - INFURA_NODE_ROUTER_ETHNODERPCURLPROTO=ethnode-management:28531
+      - INFURA_NODE_ROUTER_ETHNODERPCURL=http://ethnode-management:28530
+      - INFURA_METRICS_ENABLED=true
+      - INFURA_METRICS_INFLUXDB_HOST=http://influxdb:8086
+      - INFURA_METRICS_INFLUXDB_DB=confura_testnet
+      - INFURA_ETHSTORE_MYSQL_ENABLED=true
+      - INFURA_ETHSTORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_eth?parseTime=true
+      - INFURA_ETHVIRTUALFILTERS_CLIENT_ENABLED=true
+      - INFURA_ETHVIRTUALFILTERS_CLIENT_SERVICERPCURL=http://ethvirtual-filter:48545
     healthcheck:
       interval: 10s
       timeout: 5s
@@ -95,3 +266,93 @@ services:
         wget -qO- --header='Content-Type: application/json'
         --post-data='{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}'
         http://127.0.0.1:28545 | grep -q '"result":"0x'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Core Space bridge
+  cfxbridge:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
+    command: rpc --cfxBridge
+    ports:
+      - "${CONFURA_BIND_IP:-127.0.0.1}:${CONFURA_BRIDGE_PORT:-32537}:32537"
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - INFURA_RPC_CFXBRIDGE_ETHNODE=${INFURA_RPC_CFXBRIDGE_ETHNODE:-https://evmtestnet.confluxrpc.com}
+    healthcheck:
+      test: >-
+        wget -qO- --header='Content-Type: application/json'
+        --post-data='{"jsonrpc":"2.0","id":1,"method":"cfx_epochNumber","params":[]}'
+        http://127.0.0.1:32537 | grep -q '"result":"0x'
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Storage and monitoring
+  db:
+    image: mysql:8
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=root
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysql", "-h127.0.0.1", "-uroot", "-proot", "-e", "SELECT 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  influxdb:
+    image: influxdb:1.8-alpine
+    platform: linux/amd64
+    restart: unless-stopped
+    environment:
+      - INFLUXDB_DB=confura_testnet
+    volumes:
+      - influxdb-data:/var/lib/influxdb
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8086/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    ports:
+      - "127.0.0.1:${CONFURA_GRAFANA_PORT:-3000}:3000"
+    restart: unless-stopped
+    volumes:
+      - grafana-data:/var/lib/grafana
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  db-data: {}
+  influxdb-data: {}
+  grafana-data: {}
