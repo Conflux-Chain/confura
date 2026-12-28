@@ -281,7 +281,13 @@ func effectivePriorityFee(maxPriorityFeePerGas, maxFeePerGas, baseFeePerGas *big
 		return big.NewInt(0)
 	}
 	headroom := new(big.Int).Sub(maxFeePerGas, baseFeePerGas)
-	if maxPriorityFeePerGas == nil || maxPriorityFeePerGas.Sign() < 0 || maxPriorityFeePerGas.Cmp(headroom) > 0 {
+	if maxPriorityFeePerGas == nil {
+		return headroom
+	}
+	if maxPriorityFeePerGas.Sign() < 0 {
+		return big.NewInt(0)
+	}
+	if maxPriorityFeePerGas.Cmp(headroom) > 0 {
 		return headroom
 	}
 	return new(big.Int).Set(maxPriorityFeePerGas)

@@ -278,9 +278,27 @@ func TestGasFeeSnapshotConcurrentEncoding(t *testing.T) {
 
 func TestEffectivePriorityFeeClampsToMaxFeeHeadroom(t *testing.T) {
 	base := big.NewInt(100)
-	maxFee := big.NewInt(120)
-	priority := big.NewInt(50)
-	got := effectivePriorityFee(priority, maxFee, base)
-	assert.Equal(t, big.NewInt(20), got)
-	assert.Equal(t, big.NewInt(0), effectivePriorityFee(big.NewInt(1), big.NewInt(99), base))
+	tests := []struct {
+		name     string
+		priority *big.Int
+		maxFee   *big.Int
+		base     *big.Int
+		want     *big.Int
+	}{
+		{name: "missing priority uses headroom", maxFee: big.NewInt(120), base: base, want: big.NewInt(20)},
+		{name: "negative priority is zero", priority: big.NewInt(-1), maxFee: big.NewInt(120), base: base, want: big.NewInt(0)},
+		{name: "zero priority", priority: big.NewInt(0), maxFee: big.NewInt(120), base: base, want: big.NewInt(0)},
+		{name: "priority below headroom", priority: big.NewInt(5), maxFee: big.NewInt(120), base: base, want: big.NewInt(5)},
+		{name: "priority at headroom", priority: big.NewInt(20), maxFee: big.NewInt(120), base: base, want: big.NewInt(20)},
+		{name: "priority above headroom is clamped", priority: big.NewInt(50), maxFee: big.NewInt(120), base: base, want: big.NewInt(20)},
+		{name: "max fee below base fee", priority: big.NewInt(1), maxFee: big.NewInt(99), base: base, want: big.NewInt(0)},
+		{name: "max fee equals base fee", priority: big.NewInt(1), maxFee: big.NewInt(100), base: base, want: big.NewInt(0)},
+		{name: "missing max fee", priority: big.NewInt(1), base: base, want: big.NewInt(0)},
+		{name: "missing base fee", priority: big.NewInt(1), maxFee: big.NewInt(120), want: big.NewInt(0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, effectivePriorityFee(tt.priority, tt.maxFee, tt.base))
+		})
+	}
 }
