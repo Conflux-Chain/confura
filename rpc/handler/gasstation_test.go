@@ -275,3 +275,12 @@ func TestGasFeeSnapshotConcurrentEncoding(t *testing.T) {
 	close(start)
 	wg.Wait()
 }
+
+func TestEffectivePriorityFeeClampsToMaxFeeHeadroom(t *testing.T) {
+	base := big.NewInt(100)
+	maxFee := big.NewInt(120)
+	priority := big.NewInt(50)
+	got := effectivePriorityFee(priority, maxFee, base)
+	assert.Equal(t, big.NewInt(20), got)
+	assert.Equal(t, big.NewInt(0), effectivePriorityFee(big.NewInt(1), big.NewInt(99), base))
+}

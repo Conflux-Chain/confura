@@ -168,20 +168,16 @@ func (h *EthGasStationHandler) handleBlock(block *ethtypes.Block) {
 	txns := block.Transactions.Transactions()
 	for i := range txns {
 		// Calculate max priority fee per gas if not set
-		if txns[i].MaxPriorityFeePerGas == nil {
-			maxFeePerGas := txns[i].MaxFeePerGas
-			if maxFeePerGas == nil {
-				maxFeePerGas = txns[i].GasPrice
-			}
-
-			baseFeePerGas := block.BaseFeePerGas
-			if maxFeePerGas == nil || baseFeePerGas == nil || maxFeePerGas.Cmp(baseFeePerGas) < 0 {
-				// Skip empty transaction eg., core space `CrossSpaceCall`
-				continue
-			}
-
-			txns[i].MaxPriorityFeePerGas = big.NewInt(0).Sub(maxFeePerGas, baseFeePerGas)
+		maxFeePerGas := txns[i].MaxFeePerGas
+		if maxFeePerGas == nil {
+			maxFeePerGas = txns[i].GasPrice
 		}
+		baseFeePerGas := block.BaseFeePerGas
+		if maxFeePerGas == nil || baseFeePerGas == nil || maxFeePerGas.Cmp(baseFeePerGas) < 0 {
+			// Skip empty transaction eg., core space `CrossSpaceCall`
+			continue
+		}
+		txns[i].MaxPriorityFeePerGas = effectivePriorityFee(txns[i].MaxPriorityFeePerGas, maxFeePerGas, baseFeePerGas)
 
 		logrus.WithFields(logrus.Fields{
 			"txnHash":              txns[i].Hash,
@@ -277,4 +273,16 @@ func MustNewEthGasStationHandlerFromViper(cp *node.EthClientProvider) *EthGasSta
 		logrus.WithError(err).Fatal("Failed to initialize gas station")
 	}
 	return h
+}
+
+// effectivePriorityFee returns the maximum tip that can be paid by a transaction.
+func effectivePriorityFee(maxPriorityFeePerGas, maxFeePerGas, baseFeePerGas *big.Int) *big.Int {
+	if maxFeePerGas == nil || baseFeePerGas == nil || maxFeePerGas.Cmp(baseFeePerGas) <= 0 {
+		return big.NewInt(0)
+	}
+	headroom := new(big.Int).Sub(maxFeePerGas, baseFeePerGas)
+	if maxPriorityFeePerGas == nil || maxPriorityFeePerGas.Sign() < 0 || maxPriorityFeePerGas.Cmp(headroom) > 0 {
+		return headroom
+	}
+	return new(big.Int).Set(maxPriorityFeePerGas)
 }
