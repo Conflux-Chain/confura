@@ -119,7 +119,7 @@ services:
       - INFURA_ETHSTORE_MYSQL_ENABLED=true
       - INFURA_ETHSTORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_eth?parseTime=true
       - INFURA_ETH_HTTP=${INFURA_ETH_HTTP:-https://evmtestnet.confluxrpc.com}
-      - INFURA_SYNC_ETH_FROMBLOCK=${INFURA_SYNC_ETH_FROMBLOCK:-36935000}
+      - INFURA_SYNC_ETH_FROMBLOCK=${INFURA_SYNC_ETH_FROMBLOCK:-61465000}
     logging:
       driver: json-file
       options:

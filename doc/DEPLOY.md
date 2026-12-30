@@ -96,6 +96,8 @@ Optionally copy `.env.example` to `.env` without overwriting existing settings.
 Set `INFURA_NODE_URLS` and `INFURA_NODE_ETHURLS` to your own nodes.
 Log and filter groups inherit these addresses unless individually configured.
 Also set the sync and bridge endpoints to the same network.
+For a fresh Mainnet index set `INFURA_SYNC_ETH_FROMBLOCK=36935000` instead of
+the Testnet default of `61465000`. Existing indexes resume from stored heights.
 Use a fresh project and volumes when changing networks. Never mix chain histories.
 Only the Confura services load the application env file. If you previously set
 `GF_*` or database settings there, configure those services separately before
