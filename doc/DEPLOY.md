@@ -63,6 +63,10 @@ curl -sS http://127.0.0.1:28545 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'
 ```
 
+On an empty database, each Virtual Filter initializes its schema first.
+The corresponding indexer and proxy wait for its local RPC service to respond
+before opening the same schema. This check does not call the upstream filter API.
+
 The proxies and node managers use public HTTPS Testnet nodes. Each proxy routes through its
 own node manager over internal gRPC (22531 or 28531). HTTP (22530 or 28530)
 supports transport failure recovery and local routing snapshots. A manager reporting

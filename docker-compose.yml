@@ -78,6 +78,8 @@ services:
     command: sync --db
     restart: unless-stopped
     depends_on:
+      virtual-filter:
+        condition: service_healthy
       db:
         condition: service_healthy
       influxdb:
@@ -105,6 +107,8 @@ services:
     command: sync --eth
     restart: unless-stopped
     depends_on:
+      ethvirtual-filter:
+        condition: service_healthy
       db:
         condition: service_healthy
       influxdb:
@@ -126,7 +130,7 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Virtual filters
+  # Virtual filters initialize each empty schema before sync and RPC open it.
   virtual-filter:
     build: .
     image: ${COMPOSE_PROJECT_NAME}-confura:local
@@ -147,6 +151,16 @@ services:
       - INFURA_METRICS_INFLUXDB_DB=confura_testnet
       - INFURA_STORE_MYSQL_ENABLED=true
       - INFURA_STORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_cfx?parseTime=true
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
+      test: >-
+        wget -qO- --header='Content-Type: application/json'
+        --post-data='{"jsonrpc":"2.0","id":1,"method":"rpc_modules","params":[]}'
+        http://127.0.0.1:42537 | grep -q '"result"'
     logging:
       driver: json-file
       options:
@@ -173,6 +187,16 @@ services:
       - INFURA_METRICS_INFLUXDB_DB=confura_testnet
       - INFURA_ETHSTORE_MYSQL_ENABLED=true
       - INFURA_ETHSTORE_MYSQL_DSN=root:root@tcp(db:3306)/confura_eth?parseTime=true
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+      start_interval: 2s
+      test: >-
+        wget -qO- --header='Content-Type: application/json'
+        --post-data='{"jsonrpc":"2.0","id":1,"method":"rpc_modules","params":[]}'
+        http://127.0.0.1:48545 | grep -q '"result"'
     logging:
       driver: json-file
       options:
@@ -196,7 +220,7 @@ services:
       influxdb:
         condition: service_healthy
       virtual-filter:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - path: .env
         required: false
@@ -245,7 +269,7 @@ services:
       influxdb:
         condition: service_healthy
       ethvirtual-filter:
-        condition: service_started
+        condition: service_healthy
     env_file:
       - path: .env
         required: false
