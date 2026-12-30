@@ -2,7 +2,7 @@ services:
   # Node managers. Log and filter nodes inherit the RPC URL unless overridden.
   node-management:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: nm --cfx
     restart: unless-stopped
@@ -34,7 +34,7 @@ services:
 
   ethnode-management:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: nm --eth
     restart: unless-stopped
@@ -67,7 +67,7 @@ services:
   # Blockchain sync
   chain-sync:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: sync --db
     restart: unless-stopped
@@ -94,7 +94,7 @@ services:
 
   ethchain-sync:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: sync --eth
     restart: unless-stopped
@@ -123,7 +123,7 @@ services:
   # Virtual filters
   virtual-filter:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: vf --cfx
     restart: unless-stopped
@@ -156,7 +156,7 @@ services:
 
   ethvirtual-filter:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: vf --eth
     restart: unless-stopped
@@ -190,7 +190,7 @@ services:
   # RPC proxies. Use gRPC first and HTTP for fallback and snapshots.
   rpc-proxy:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: rpc --cfx
     ports:
@@ -236,7 +236,7 @@ services:
 
   ethrpc-proxy:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: rpc --eth
     ports:
@@ -283,7 +283,7 @@ services:
   # Core Space bridge
   cfxbridge:
     build: .
-    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    image: ${COMPOSE_PROJECT_NAME:-confura}-confura:local
     pull_policy: build
     command: rpc --cfxBridge
     ports:
