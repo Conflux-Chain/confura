@@ -1,6 +1,8 @@
 FROM golang:1.26.11-alpine AS builder
 WORKDIR /build
 COPY go.mod go.sum ./
+# You may set GOPROXY to speed up dependency downloads in Mainland China.
+# ENV GOPROXY=https://goproxy.cn,direct
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod \
