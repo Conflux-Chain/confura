@@ -353,7 +353,8 @@ services:
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana:/etc/confura/grafana:ro
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
     logging:
       driver: json-file
       options:
