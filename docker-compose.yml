@@ -2,7 +2,8 @@ services:
   # node management
   node-management:
     build: .
-    image: conflux/confura:latest
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: nm --cfx
     ports:
       - 22530:22530
@@ -19,7 +20,9 @@ services:
     container_name: confura-node-management
 
   ethnode-management:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: nm --eth
     ports:
       - 28530:28530
@@ -37,7 +40,9 @@ services:
 
   # blockchain sync
   chain-sync:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: sync --db
     restart: unless-stopped
     depends_on:
@@ -55,7 +60,9 @@ services:
     container_name: confura-sync
 
   ethchain-sync:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: sync --eth
     restart: unless-stopped
     depends_on:
@@ -75,7 +82,9 @@ services:
 
   # virtual filter
   virtual-filter:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: vf --cfx
     ports:
       - "42537:42537"
@@ -95,7 +104,9 @@ services:
     container_name: confura-virtual-filter
 
   ethvirtual-filter:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: vf --eth
     ports:
       - "48545:48545"
@@ -116,7 +127,9 @@ services:
 
   # rpc proxy
   rpc-proxy:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: rpc --cfx
     ports:
       - "22537:22537"
@@ -141,7 +154,9 @@ services:
     container_name: confura-rpc
 
   ethrpc-proxy:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: rpc --eth
     ports:
       - "28545:28545"
@@ -166,7 +181,9 @@ services:
     container_name: confura-ethrpc
 
   cfxbridge:
-    image: conflux/confura:latest
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-confura:local
+    pull_policy: build
     command: rpc --cfxBridge
     ports:
       - "32537:32537"
