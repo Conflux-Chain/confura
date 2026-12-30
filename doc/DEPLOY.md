@@ -46,87 +46,42 @@ This command will override the `rpc.endpoint` value in the configuration file wi
 
 ## Docker Quick Start
 
-Use Docker Engine 25+ with BuildKit and Docker Compose 2.24+ (or recent Docker Desktop).
-Run commands in the repository root. The first build needs network access to Docker Hub,
-Alpine and Go module servers, plus several GB of free Docker disk space.
-Both indexers start automatically. Check the storage requirements above before starting.
+Use Docker Engine 25+ with BuildKit and Docker Compose 2.24+.
+Compose defaults to Testnet. To override the defaults, copy
+[.env.example](../.env.example) to `.env` or set the corresponding Compose
+variables in your shell.
 
-### Start and verify
+From the repository root, build and start the stack, including both indexers:
 
 ```sh
 docker compose up -d
 docker compose ps
-# Once both proxies are healthy, expect a hexadecimal result from each.
+```
+
+Verify that both RPC endpoints return a hexadecimal height:
+
+```sh
 curl -sS http://127.0.0.1:22537 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"cfx_epochNumber","params":[],"id":1}'
 curl -sS http://127.0.0.1:28545 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'
 ```
 
-On an empty database, each Virtual Filter initializes its schema first.
-The corresponding indexer and proxy wait for its local RPC service to respond
-before opening the same schema. This check does not call the upstream filter API.
+Open [Grafana](http://127.0.0.1:3000) to view the Confura dashboards.
 
-The proxies and node managers use public HTTPS Testnet nodes. Each proxy routes through its
-own node manager over internal gRPC (22531 or 28531). HTTP (22530 or 28530)
-supports transport failure recovery and local routing snapshots. A manager reporting
-no available node still follows the existing no-node policy. Proxy health checks
-read the latest height, so upstream outages can make a running proxy unhealthy.
+Run `docker compose down` to stop the stack and keep its data.
+Use `down -v` only to discard the volumes. Use fresh volumes when switching networks.
 
-### Services and upgrades
+## Upgrading
 
-Before upgrading, export custom Grafana dashboards and back up the volumes.
-Provisioning can replace dashboards with matching UIDs. Check for conflicts with
-an existing `confura_testnet` data source before starting. Run
-`docker compose down` **with the old file**. Keep the same project name
-(directory or `-p`) to reuse `db-data`, `influxdb-data` and `grafana-data`.
-
-The 12 services include both indexers, MySQL, both Virtual Filters, CFX Bridge
-(http://127.0.0.1:32537), InfluxDB and Grafana (http://127.0.0.1:3000).
-Grafana loads the `confura_testnet` InfluxDB data source and all 12 dashboards
-from [grafana](../grafana/) into the Confura folder. Select `confura_testnet` in
-the Network menu. Save edits as copies to keep them across provisioning updates.
-InfluxDB uses amd64 emulation on ARM. The bundled database credentials are for
-local evaluation only. Indexing starts immediately and can consume substantial
-bandwidth and disk space. Healthy proxies do not indicate completed indexing.
-
-Public Testnet endpoints can reject `cfx_newFilter` and `eth_newFilter`.
-For working filters set both filter node variables in `.env` to nodes that
-support the filter methods. Virtual Filters still need that upstream capability.
-
-### Configuration and maintenance
-
-Optionally copy `.env.example` to `.env` without overwriting existing settings.
-Set `INFURA_NODE_URLS` and `INFURA_NODE_ETHURLS` to your own nodes.
-Log and filter groups inherit these addresses unless individually configured.
-Also set the sync and bridge endpoints to the same network.
-For a fresh Mainnet index set `INFURA_SYNC_ETH_FROMBLOCK=36935000` instead of
-the Testnet default of `61465000`. Existing indexes resume from stored heights.
-Use a fresh project and volumes when changing networks. Never mix chain histories.
-Only the Confura services load the application env file. If you previously set
-`GF_*` or database settings there, configure those services separately before
-upgrading. The database, managers, filters and InfluxDB now use internal ports.
-Container names and the network follow the Compose project name. Use
-`docker compose ps` to find the new names. Logs rotate at 10 MB per file,
-with up to three files per service.
-
-RPC and Bridge bind to loopback. For remote clients, set e.g.
-`CONFURA_BIND_IP=192.168.1.10` to the host's private interface and restrict access
-with a firewall or authenticated reverse proxy. Grafana stays on loopback.
-For multiple projects use distinct `-p` names and host ports from the example file.
-
-```sh
-docker compose up -d --build     # apply code or configuration changes
-docker compose restart           # restart unchanged containers
-docker compose logs --tail=60 rpc-proxy node-management
-docker compose down              # stop and remove containers, keep volumes
-```
-
-Avoid `down -v` unless discarding data.
-When troubleshooting, check `docker system df` and registry connectivity for
-build errors, `docker compose ps -a` and service logs for startup failures,
-and repeat the sample requests directly against the configured nodes for
-timeouts, rate limits or rejected methods. Check host port conflicts if binding fails.
+1. Back up the volumes and export custom Grafana dashboards. Provisioning can
+   replace dashboards with matching UIDs. Check for a conflicting `confura_testnet` data source.
+2. Run `docker compose down` with the old file. Keep the same project name to reuse the volumes.
+3. Review host bindings in [.env.example](../.env.example). MySQL, InfluxDB,
+   Node Managers and Virtual Filters now use internal ports only. Only Confura
+   services load `.env` as a container environment file. Move any custom
+   database or Grafana settings to the corresponding service.
+4. Start the new stack and verify both endpoints as described above.
 
 ## Misc
 
