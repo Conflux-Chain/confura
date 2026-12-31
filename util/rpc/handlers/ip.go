@@ -15,15 +15,14 @@ import (
 )
 
 // defaultTrustedProxies are the proxy networks whose forwarded headers are
-// trusted by default, i.e. the loopback and private networks where a reverse
-// proxy or load balancer is typically deployed. A deployment can configure its
-// own proxy networks by `requestControl.trustedProxies`.
+// trusted by default. Only the loopback networks are assumed to be proxies; a
+// deployment whose proxy connects from another network must configure the
+// actual proxy addresses or proxy-only subnets by
+// `requestControl.trustedProxies`, because ordinary clients may share private
+// networks with the proxy.
 var defaultTrustedProxies = []string{
 	"127.0.0.0/8",
 	"::1/128",
-	"10.0.0.0/8",
-	"172.16.0.0/12",
-	"192.168.0.0/16",
 }
 
 var trustedProxies = mustParseTrustedProxies(defaultTrustedProxies)

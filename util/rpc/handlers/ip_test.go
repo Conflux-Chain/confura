@@ -25,6 +25,7 @@ func TestGetIPAddressIgnoresForwardedHeadersFromUntrustedClients(t *testing.T) {
 		{"spoofed X-Forwarded-For", "203.0.113.7:1234", "8.8.8.8", "", "203.0.113.7"},
 		{"spoofed X-Forwarded-For chain", "203.0.113.7:1234", "8.8.8.8, 1.1.1.1", "", "203.0.113.7"},
 		{"spoofed X-Real-Ip", "203.0.113.7:1234", "", "8.8.8.8", "203.0.113.7"},
+		{"private remote is not a proxy by default", "10.0.0.5:8080", "203.0.113.7", "", "10.0.0.5"},
 		{"bare IPv4 remote", "203.0.113.7", "8.8.8.8", "", "203.0.113.7"},
 		{"IPv6 remote", "[2001:db8::1]:1234", "8.8.8.8", "", "2001:db8::1"},
 		{"bare IPv6 remote", "2001:db8::1", "8.8.8.8", "", "2001:db8::1"},
@@ -39,20 +40,19 @@ func TestGetIPAddressIgnoresForwardedHeadersFromUntrustedClients(t *testing.T) {
 }
 
 func TestGetIPAddressUsesForwardedHeadersFromTrustedProxy(t *testing.T) {
-	// 10.0.0.0/8 is a trusted proxy network by default.
+	// The loopback networks are trusted proxies by default.
 	for _, tc := range []struct{ name, remote, xff, realIP, want string }{
-		{"X-Forwarded-For", "10.0.0.1:8080", "203.0.113.7", "", "203.0.113.7"},
-		{"rightmost untrusted hop", "10.0.0.1:8080", "8.8.8.8, 203.0.113.7", "", "203.0.113.7"},
-		{"skips trusted hops", "10.0.0.1:8080", "203.0.113.7, 10.0.0.2", "", "203.0.113.7"},
-		{"X-Real-Ip fallback", "10.0.0.1:8080", "", "203.0.113.7", "203.0.113.7"},
-		{"canonical IPv6", "10.0.0.1:8080", "2001:4860:0000:0000:0000:0000:0000:0001", "", "2001:4860::1"},
-		{"forwarded with ports", "10.0.0.1:8080", "203.0.113.7:5555, 10.0.0.2:80", "", "203.0.113.7"},
-		{"IPv4-mapped trusted proxy", "[::ffff:10.0.0.1]:8080", "203.0.113.7", "", "203.0.113.7"},
-		{"IPv4-mapped client", "10.0.0.1:8080", "::ffff:203.0.113.7", "", "203.0.113.7"},
-		{"loopback proxy", "127.0.0.1:8080", "203.0.113.7", "", "203.0.113.7"},
-		{"no forwarded header", "10.0.0.1:8080", "", "", "10.0.0.1"},
-		{"invalid forwarded header", "10.0.0.1:8080", "not-an-ip", "", "10.0.0.1"},
-		{"trusted hops only", "10.0.0.1:8080", "127.0.0.1, 10.0.0.2", "", "10.0.0.1"},
+		{"X-Forwarded-For", "127.0.0.1:8080", "203.0.113.7", "", "203.0.113.7"},
+		{"rightmost untrusted hop", "127.0.0.1:8080", "8.8.8.8, 203.0.113.7", "", "203.0.113.7"},
+		{"skips trusted hops", "127.0.0.1:8080", "203.0.113.7, 127.0.0.2", "", "203.0.113.7"},
+		{"X-Real-Ip fallback", "127.0.0.1:8080", "", "203.0.113.7", "203.0.113.7"},
+		{"canonical IPv6", "127.0.0.1:8080", "2001:4860:0000:0000:0000:0000:0000:0001", "", "2001:4860::1"},
+		{"forwarded with ports", "127.0.0.1:8080", "203.0.113.7:5555, 127.0.0.2:80", "", "203.0.113.7"},
+		{"IPv4-mapped trusted proxy", "[::ffff:127.0.0.1]:8080", "203.0.113.7", "", "203.0.113.7"},
+		{"IPv4-mapped client", "127.0.0.1:8080", "::ffff:203.0.113.7", "", "203.0.113.7"},
+		{"no forwarded header", "127.0.0.1:8080", "", "", "127.0.0.1"},
+		{"invalid forwarded header", "127.0.0.1:8080", "not-an-ip", "", "127.0.0.1"},
+		{"trusted hops only", "127.0.0.1:8080", "127.0.0.2, 127.0.0.3", "", "127.0.0.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := GetIPAddress(newIPRequest(tc.remote, tc.xff, tc.realIP)); got != tc.want {
@@ -63,7 +63,7 @@ func TestGetIPAddressUsesForwardedHeadersFromTrustedProxy(t *testing.T) {
 }
 
 func TestGetIPAddressMultipleForwardedHeaders(t *testing.T) {
-	r := newIPRequest("10.0.0.1:8080", "", "")
+	r := newIPRequest("127.0.0.1:8080", "", "")
 	r.Header.Add("X-Forwarded-For", "8.8.8.8")
 	r.Header.Add("X-Forwarded-For", "203.0.113.7")
 	if got, want := GetIPAddress(r), "203.0.113.7"; got != want {
@@ -82,12 +82,33 @@ func TestGetIPAddressConfiguredTrustedProxies(t *testing.T) {
 		t.Errorf("configured proxy: got %q, want %q", got, want)
 	}
 	// Default proxy networks are replaced by the configuration.
-	if got, want := GetIPAddress(newIPRequest("10.0.0.1:8080", "8.8.8.8", "")), "10.0.0.1"; got != want {
+	if got, want := GetIPAddress(newIPRequest("127.0.0.1:8080", "8.8.8.8", "")), "127.0.0.1"; got != want {
 		t.Errorf("replaced default: got %q, want %q", got, want)
 	}
 	// A direct client still cannot spoof its address.
 	if got, want := GetIPAddress(newIPRequest("192.0.2.1:8080", "8.8.8.8", "")), "192.0.2.1"; got != want {
 		t.Errorf("direct client: got %q, want %q", got, want)
+	}
+}
+
+func TestGetIPAddressProxyInPrivateNetwork(t *testing.T) {
+	previous := trustedProxies
+	t.Cleanup(func() { trustedProxies = previous })
+
+	// Only the proxy itself is trusted; clients sharing its private network keep
+	// their own addresses from X-Forwarded-For.
+	trustedProxies = mustParseTrustedProxies([]string{"10.0.0.5/32"})
+
+	for _, tc := range []struct{ name, xff, want string }{
+		{"first client", "10.1.0.1", "10.1.0.1"},
+		{"second client", "10.1.0.2", "10.1.0.2"},
+		{"spoofed chain", "8.8.8.8, 10.1.0.1", "10.1.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := GetIPAddress(newIPRequest("10.0.0.5:8080", tc.xff, "")); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -138,7 +159,7 @@ func TestInitTrustedProxiesFromViper(t *testing.T) {
 	if err := initTrustedProxiesFromViper(); err != nil {
 		t.Fatal(err)
 	}
-	if !isTrustedProxy(netip.MustParseAddr("10.0.0.1")) {
+	if !isTrustedProxy(netip.MustParseAddr("127.0.0.1")) || isTrustedProxy(netip.MustParseAddr("10.0.0.5")) {
 		t.Fatal("unconfigured defaults were not kept")
 	}
 
@@ -148,7 +169,7 @@ func TestInitTrustedProxiesFromViper(t *testing.T) {
 	if err := initTrustedProxiesFromViper(); err != nil {
 		t.Fatal(err)
 	}
-	if !isTrustedProxy(netip.MustParseAddr("198.51.100.10")) || isTrustedProxy(netip.MustParseAddr("10.0.0.1")) {
+	if !isTrustedProxy(netip.MustParseAddr("198.51.100.10")) || isTrustedProxy(netip.MustParseAddr("127.0.0.1")) {
 		t.Fatal("configured proxies were not applied")
 	}
 
@@ -158,7 +179,7 @@ func TestInitTrustedProxiesFromViper(t *testing.T) {
 	if err := initTrustedProxiesFromViper(); err != nil {
 		t.Fatal(err)
 	}
-	if isTrustedProxy(netip.MustParseAddr("127.0.0.1")) || isTrustedProxy(netip.MustParseAddr("10.0.0.1")) {
+	if isTrustedProxy(netip.MustParseAddr("127.0.0.1")) || isTrustedProxy(netip.MustParseAddr("10.0.0.5")) {
 		t.Fatal("explicit empty list did not disable trusted proxies")
 	}
 }
