@@ -1,105 +1,147 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/Conflux-Chain/confura/util/viper"
+	"github.com/sirupsen/logrus"
 )
 
-// Remote IP Address with Go:
-// https://husobee.github.io/golang/ip-address/2015/12/17/remote-ip-go.html
-
-// ipRange - a structure that holds the start and end of a range of ip addresses
-type ipRange struct {
-	start net.IP
-	end   net.IP
+// defaultTrustedProxies are the proxy networks whose forwarded headers are
+// trusted by default, i.e. the loopback and private networks where a reverse
+// proxy or load balancer is typically deployed. A deployment can configure its
+// own proxy networks by `requestControl.trustedProxies`.
+var defaultTrustedProxies = []string{
+	"127.0.0.0/8",
+	"::1/128",
+	"10.0.0.0/8",
+	"172.16.0.0/12",
+	"192.168.0.0/16",
 }
 
-// inRange - check to see if a given ip address is within a range given
-func inRange(r ipRange, ipAddress net.IP) bool {
-	// strcmp type byte comparison
-	if bytes.Compare(ipAddress, r.start) >= 0 && bytes.Compare(ipAddress, r.end) <= 0 {
-		return true
+var trustedProxies = mustParseTrustedProxies(defaultTrustedProxies)
+
+// MustInitTrustedProxiesFromViper replaces the default trusted proxies with
+// the CIDRs configured by `requestControl.trustedProxies`.
+func MustInitTrustedProxiesFromViper() {
+	var cidrs []string
+	viper.MustUnmarshalKey("requestControl.trustedProxies", &cidrs)
+	if len(cidrs) == 0 {
+		return
 	}
-	return false
+
+	proxies, err := parseTrustedProxies(cidrs)
+	if err != nil {
+		logrus.WithError(err).Fatal("Invalid trusted proxies configuration")
+	}
+	trustedProxies = proxies
 }
 
-var privateRanges = []ipRange{
-	{
-		start: net.ParseIP("10.0.0.0"),
-		end:   net.ParseIP("10.255.255.255"),
-	},
-	{
-		start: net.ParseIP("100.64.0.0"),
-		end:   net.ParseIP("100.127.255.255"),
-	},
-	{
-		start: net.ParseIP("172.16.0.0"),
-		end:   net.ParseIP("172.31.255.255"),
-	},
-	{
-		start: net.ParseIP("192.0.0.0"),
-		end:   net.ParseIP("192.0.0.255"),
-	},
-	{
-		start: net.ParseIP("192.168.0.0"),
-		end:   net.ParseIP("192.168.255.255"),
-	},
-	{
-		start: net.ParseIP("198.18.0.0"),
-		end:   net.ParseIP("198.19.255.255"),
-	},
+func mustParseTrustedProxies(cidrs []string) []netip.Prefix {
+	proxies, err := parseTrustedProxies(cidrs)
+	if err != nil {
+		logrus.WithError(err).Fatal("Invalid default trusted proxies")
+	}
+	return proxies
 }
 
-// isPrivateSubnet - check to see if this ip is in a private subnet
-func isPrivateSubnet(ipAddress net.IP) bool {
-	// my use case is only concerned with ipv4 atm
-	if ipCheck := ipAddress.To4(); ipCheck != nil {
-		// iterate over all our ranges
-		for _, r := range privateRanges {
-			// check if this ip is in a private range
-			if inRange(r, ipAddress) {
-				return true
-			}
+func parseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
+	proxies := make([]netip.Prefix, 0, len(cidrs))
+	for _, cidr := range cidrs {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(cidr))
+		if err != nil {
+			return nil, fmt.Errorf("invalid trusted proxy CIDR %q: %w", cidr, err)
 		}
+		proxies = append(proxies, prefix.Masked())
 	}
-	return false
+	return proxies, nil
 }
 
-// GetIPAddress returns the remote IP address.
+// GetIPAddress returns the client IP address of the request.
+//
+// The forwarded headers (X-Forwarded-For and X-Real-Ip) are only trusted when
+// the request is received from a configured proxy. In that case the rightmost
+// forwarded address which is not itself a trusted proxy is returned, so that a
+// direct client cannot spoof its address by a forged header.
 func GetIPAddress(r *http.Request) string {
-	for _, h := range []string{"X-Forwarded-For", "X-Real-Ip"} {
-		addresses := strings.Split(r.Header.Get(h), ",")
-		// march from right to left until we get a public address
-		// that will be the address right before our proxy.
-		for _, v := range slices.Backward(addresses) {
-			ip := strings.TrimSpace(v)
-			// header can contain spaces too, strip those out.
-			realIP := net.ParseIP(ip)
-			if !realIP.IsGlobalUnicast() || isPrivateSubnet(realIP) {
-				// bad address, go to next
-				continue
-			}
-			return realIP.String()
-		}
+	remote, ok := remoteAddr(r)
+	if !ok {
+		return fallbackRemoteAddr(r)
+	}
+	if !isTrustedProxy(remote) {
+		return remote.String()
 	}
 
+	forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	for _, value := range slices.Backward(strings.Split(forwarded, ",")) {
+		addr, ok := parseForwardedIP(value)
+		if !ok || isTrustedProxy(addr) {
+			continue
+		}
+		return addr.String()
+	}
+
+	if addr, ok := parseForwardedIP(r.Header.Get("X-Real-Ip")); ok && !isTrustedProxy(addr) {
+		return addr.String()
+	}
+
+	return remote.String()
+}
+
+func remoteAddr(r *http.Request) (netip.Addr, bool) {
 	host := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.String()
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}, false
 	}
-	if host != r.RemoteAddr {
-		return host
-	}
+	return normalizeAddr(addr), true
+}
 
+// fallbackRemoteAddr keeps the previous behavior for a remote address which
+// does not contain an IP address, e.g. a host name.
+func fallbackRemoteAddr(r *http.Request) string {
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
 	return r.RemoteAddr
+}
+
+func parseForwardedIP(value string) (netip.Addr, bool) {
+	value = strings.TrimSpace(value)
+	if len(value) == 0 {
+		return netip.Addr{}, false
+	}
+	if addr, err := netip.ParseAddr(value); err == nil {
+		return normalizeAddr(addr), true
+	}
+	if addrPort, err := netip.ParseAddrPort(value); err == nil {
+		return normalizeAddr(addrPort.Addr()), true
+	}
+	return netip.Addr{}, false
+}
+
+func normalizeAddr(addr netip.Addr) netip.Addr {
+	return addr.Unmap().WithZone("")
+}
+
+func isTrustedProxy(addr netip.Addr) bool {
+	for _, prefix := range trustedProxies {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func GetIPAddressFromContext(ctx context.Context) (string, bool) {
