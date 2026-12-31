@@ -498,6 +498,10 @@ node:
 #   trustedProxies:
 #     - 127.0.0.0/8
 #     - ::1/128
+#   # The single header that trusted proxies set to the client address:
+#   # X-Forwarded-For (default) or X-Real-Ip. Only this header is read from a
+#   # trusted proxy, so the proxy must overwrite it on every request.
+#   clientIPHeader: X-Forwarded-For
 #   # Maximum number of retry attempts for the 'getLogs' log filter suggestion.
 #   # Set this value to 0 to disable retries.
 #   maxGetLogsSuggestionAttempts: 0

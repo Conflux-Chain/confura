@@ -45,7 +45,7 @@ func TestGetIPAddressUsesForwardedHeadersFromTrustedProxy(t *testing.T) {
 		{"X-Forwarded-For", "127.0.0.1:8080", "203.0.113.7", "", "203.0.113.7"},
 		{"rightmost untrusted hop", "127.0.0.1:8080", "8.8.8.8, 203.0.113.7", "", "203.0.113.7"},
 		{"skips trusted hops", "127.0.0.1:8080", "203.0.113.7, 127.0.0.2", "", "203.0.113.7"},
-		{"X-Real-Ip fallback", "127.0.0.1:8080", "", "203.0.113.7", "203.0.113.7"},
+		{"X-Real-Ip is not read by default", "127.0.0.1:8080", "", "203.0.113.7", "127.0.0.1"},
 		{"canonical IPv6", "127.0.0.1:8080", "2001:4860:0000:0000:0000:0000:0000:0001", "", "2001:4860::1"},
 		{"forwarded with ports", "127.0.0.1:8080", "203.0.113.7:5555, 127.0.0.2:80", "", "203.0.113.7"},
 		{"IPv4-mapped trusted proxy", "[::ffff:127.0.0.1]:8080", "203.0.113.7", "", "203.0.113.7"},
@@ -112,6 +112,29 @@ func TestGetIPAddressProxyInPrivateNetwork(t *testing.T) {
 	}
 }
 
+func TestGetIPAddressXRealIPHeader(t *testing.T) {
+	previousProxies, previousHeader := trustedProxies, clientIPHeader
+	t.Cleanup(func() {
+		trustedProxies, clientIPHeader = previousProxies, previousHeader
+	})
+
+	trustedProxies = mustParseTrustedProxies([]string{"10.0.0.5/32"})
+	clientIPHeader = clientIPHeaderXRealIP
+
+	// Only X-Real-Ip is read; a client-supplied X-Forwarded-For is ignored.
+	if got, want := GetIPAddress(newIPRequest("10.0.0.5:8080", "8.8.8.8", "10.1.0.1")), "10.1.0.1"; got != want {
+		t.Errorf("X-Real-Ip: got %q, want %q", got, want)
+	}
+	// X-Forwarded-For is not a fallback when the authoritative header is absent.
+	if got, want := GetIPAddress(newIPRequest("10.0.0.5:8080", "8.8.8.8", "")), "10.0.0.5"; got != want {
+		t.Errorf("without X-Real-Ip: got %q, want %q", got, want)
+	}
+	// A direct client cannot spoof X-Real-Ip.
+	if got, want := GetIPAddress(newIPRequest("203.0.113.7:8080", "8.8.8.8", "9.9.9.9")), "203.0.113.7"; got != want {
+		t.Errorf("direct client: got %q, want %q", got, want)
+	}
+}
+
 func TestParseTrustedProxies(t *testing.T) {
 	proxies, err := parseTrustedProxies([]string{" 10.0.0.0/8 ", "2001:db8::/32"})
 	if err != nil {
@@ -147,30 +170,38 @@ func TestParseTrustedProxiesIPv4MappedPrefix(t *testing.T) {
 }
 
 func TestInitTrustedProxiesFromViper(t *testing.T) {
-	previous := trustedProxies
+	previousProxies, previousHeader := trustedProxies, clientIPHeader
 	t.Cleanup(func() {
 		spfviper.Reset()
-		trustedProxies = previous
+		trustedProxies, clientIPHeader = previousProxies, previousHeader
 	})
 
 	// An unconfigured list keeps the defaults.
 	spfviper.Reset()
 	trustedProxies = mustParseTrustedProxies(defaultTrustedProxies)
+	clientIPHeader = clientIPHeaderXForwardedFor
 	if err := initTrustedProxiesFromViper(); err != nil {
 		t.Fatal(err)
 	}
 	if !isTrustedProxy(netip.MustParseAddr("127.0.0.1")) || isTrustedProxy(netip.MustParseAddr("10.0.0.5")) {
 		t.Fatal("unconfigured defaults were not kept")
 	}
+	if clientIPHeader != clientIPHeaderXForwardedFor {
+		t.Fatal("unconfigured default header was not kept")
+	}
 
 	// A configured list replaces the defaults.
 	spfviper.Reset()
 	spfviper.Set("requestControl.trustedProxies", []string{"198.51.100.10/32"})
+	spfviper.Set("requestControl.clientIPHeader", "x-real-ip")
 	if err := initTrustedProxiesFromViper(); err != nil {
 		t.Fatal(err)
 	}
 	if !isTrustedProxy(netip.MustParseAddr("198.51.100.10")) || isTrustedProxy(netip.MustParseAddr("127.0.0.1")) {
 		t.Fatal("configured proxies were not applied")
+	}
+	if clientIPHeader != clientIPHeaderXRealIP {
+		t.Fatal("configured client IP header was not applied")
 	}
 
 	// An explicitly empty list disables trusted proxies.
@@ -181,5 +212,12 @@ func TestInitTrustedProxiesFromViper(t *testing.T) {
 	}
 	if isTrustedProxy(netip.MustParseAddr("127.0.0.1")) || isTrustedProxy(netip.MustParseAddr("10.0.0.5")) {
 		t.Fatal("explicit empty list did not disable trusted proxies")
+	}
+
+	// An unknown client IP header is rejected.
+	spfviper.Reset()
+	spfviper.Set("requestControl.clientIPHeader", "X-Client-IP")
+	if err := initTrustedProxiesFromViper(); err == nil {
+		t.Fatal("expected error for invalid client IP header")
 	}
 }

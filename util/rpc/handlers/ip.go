@@ -27,6 +27,16 @@ var defaultTrustedProxies = []string{
 
 var trustedProxies = mustParseTrustedProxies(defaultTrustedProxies)
 
+const (
+	clientIPHeaderXForwardedFor = "X-Forwarded-For"
+	clientIPHeaderXRealIP       = "X-Real-Ip"
+)
+
+// clientIPHeader is the single header whose value is trusted when the request
+// comes from a trusted proxy. Reading only one header prevents a client from
+// choosing its IP through the header the proxy does not overwrite.
+var clientIPHeader = clientIPHeaderXForwardedFor
+
 // MustInitTrustedProxiesFromViper replaces the default trusted proxies with
 // the CIDRs configured by `requestControl.trustedProxies`. An explicitly empty
 // list disables trusted proxies, while an absent list keeps the defaults.
@@ -39,10 +49,18 @@ func MustInitTrustedProxiesFromViper() {
 func initTrustedProxiesFromViper() error {
 	var conf struct {
 		TrustedProxies []string
+		ClientIPHeader string `default:"X-Forwarded-For"`
 	}
 	if err := viper.UnmarshalKey("requestControl", &conf); err != nil {
 		return err
 	}
+
+	header, err := resolveClientIPHeader(conf.ClientIPHeader)
+	if err != nil {
+		return err
+	}
+	clientIPHeader = header
+
 	if conf.TrustedProxies == nil { // not configured, keep the defaults
 		return nil
 	}
@@ -53,6 +71,20 @@ func initTrustedProxiesFromViper() error {
 	}
 	trustedProxies = proxies
 	return nil
+}
+
+func resolveClientIPHeader(header string) (string, error) {
+	switch {
+	case strings.EqualFold(header, clientIPHeaderXForwardedFor):
+		return clientIPHeaderXForwardedFor, nil
+	case strings.EqualFold(header, clientIPHeaderXRealIP):
+		return clientIPHeaderXRealIP, nil
+	default:
+		return "", fmt.Errorf(
+			"invalid client IP header %q: must be %q or %q",
+			header, clientIPHeaderXForwardedFor, clientIPHeaderXRealIP,
+		)
+	}
 }
 
 func mustParseTrustedProxies(cidrs []string) []netip.Prefix {
@@ -94,10 +126,10 @@ func normalizePrefix(prefix netip.Prefix) (netip.Prefix, error) {
 
 // GetIPAddress returns the client IP address of the request.
 //
-// The forwarded headers (X-Forwarded-For and X-Real-Ip) are only trusted when
-// the request is received from a configured proxy. In that case the rightmost
-// forwarded address which is not itself a trusted proxy is returned, so that a
-// direct client cannot spoof its address by a forged header.
+// The configured client IP header is only trusted when the request is received
+// from a configured proxy. For X-Forwarded-For, the rightmost address which is
+// not itself a trusted proxy is returned, so that a direct client cannot spoof
+// its address by a forged header.
 func GetIPAddress(r *http.Request) string {
 	remote, ok := remoteAddr(r)
 	if !ok {
@@ -107,16 +139,19 @@ func GetIPAddress(r *http.Request) string {
 		return remote.String()
 	}
 
-	forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	if clientIPHeader == clientIPHeaderXRealIP {
+		if addr, ok := parseForwardedIP(r.Header.Get(clientIPHeaderXRealIP)); ok {
+			return addr.String()
+		}
+		return remote.String()
+	}
+
+	forwarded := strings.Join(r.Header.Values(clientIPHeaderXForwardedFor), ",")
 	for _, value := range slices.Backward(strings.Split(forwarded, ",")) {
 		addr, ok := parseForwardedIP(value)
 		if !ok || isTrustedProxy(addr) {
 			continue
 		}
-		return addr.String()
-	}
-
-	if addr, ok := parseForwardedIP(r.Header.Get("X-Real-Ip")); ok && !isTrustedProxy(addr) {
 		return addr.String()
 	}
 
