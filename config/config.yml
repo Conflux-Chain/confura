@@ -489,6 +489,19 @@ node:
 
 # # Request control Configuration
 # requestControl:
+#   # Proxy networks whose X-Forwarded-For and X-Real-Ip headers are trusted.
+#   # Requests from other addresses use their direct remote address, so a
+#   # client cannot spoof the client IP by a forged header. Defaults to the
+#   # loopback networks when not configured; configure the actual proxy
+#   # addresses or proxy-only subnets, not networks shared with clients.
+#   # Set an empty list to not trust any forwarded headers.
+#   trustedProxies:
+#     - 127.0.0.0/8
+#     - ::1/128
+#   # The single header that trusted proxies set to the client address:
+#   # X-Forwarded-For (default) or X-Real-Ip. Only this header is read from a
+#   # trusted proxy, so the proxy must overwrite it on every request.
+#   clientIPHeader: X-Forwarded-For
 #   # Maximum number of retry attempts for the 'getLogs' log filter suggestion.
 #   # Set this value to 0 to disable retries.
 #   maxGetLogsSuggestionAttempts: 0

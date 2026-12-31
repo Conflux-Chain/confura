@@ -87,7 +87,9 @@ Use `down -v` only to discard the volumes. Use fresh volumes when switching netw
 
 ### Load Balancer
 
-To ensure that the real IP address is correctly passed to the Node Manager for consistent IP hash-based routing, configure your load balancer to use the `X-Forwarded-For` or `X-Real-IP` headers. Additionally, apply IP hash routing in the load balancer to maintain consistent client-to-RPC proxy routing.
+To ensure that the real IP address is correctly passed to the Node Manager for consistent IP hash-based routing, configure your load balancer to overwrite the `X-Forwarded-For` (or `X-Real-IP`) header with the client address. Additionally, apply IP hash routing in the load balancer to maintain consistent client-to-RPC proxy routing.
+
+The RPC proxy only trusts forwarded headers when the request comes from a trusted proxy network, which defaults to the loopback networks. If your load balancer connects from another address, add its address or proxy-only CIDR to `requestControl.trustedProxies` in the configuration (avoid subnets shared with ordinary clients, which would be treated as proxies); set it to an empty list to ignore the forwarded headers entirely. Only one header is read from a trusted proxy, selected by `requestControl.clientIPHeader` (`X-Forwarded-For` by default, or `X-Real-Ip`); make sure the proxy overwrites that header on every request. Requests from other addresses always use their direct remote address, so a client cannot spoof its IP with a forged header.
 
 If you’re using Nginx, you can use the following configuration as an example:
 
@@ -103,7 +105,7 @@ http {
 
         location / {
             proxy_pass http://rpc_proxy_backend;
-            proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+            proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Real-IP $remote_addr;
         }
     }

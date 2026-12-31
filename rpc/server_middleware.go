@@ -22,6 +22,7 @@ const (
 func MustInit() {
 	// init handler
 	handler.MustInitFromViper()
+	handlers.MustInitTrustedProxiesFromViper()
 
 	// Register middlewares for go-rpc-provider, which only supports static middlewares for RPC server.
 	// The following middlewares are executed in order.
