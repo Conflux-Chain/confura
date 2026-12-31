@@ -71,11 +71,11 @@ func parseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid trusted proxy CIDR %q: %w", cidr, err)
 		}
-		prefix, err = normalizePrefix(prefix.Masked())
+		prefix, err = normalizePrefix(prefix)
 		if err != nil {
 			return nil, err
 		}
-		proxies = append(proxies, prefix)
+		proxies = append(proxies, prefix.Masked())
 	}
 	return proxies, nil
 }
@@ -90,7 +90,7 @@ func normalizePrefix(prefix netip.Prefix) (netip.Prefix, error) {
 	if prefix.Bits() < 96 {
 		return netip.Prefix{}, fmt.Errorf("IPv4-mapped prefix %q must be at least 96 bits long", prefix)
 	}
-	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96).Masked(), nil
+	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96), nil
 }
 
 // GetIPAddress returns the client IP address of the request.
