@@ -492,7 +492,8 @@ node:
 #   # Proxy networks whose X-Forwarded-For and X-Real-Ip headers are trusted.
 #   # Requests from other addresses use their direct remote address, so a
 #   # client cannot spoof the client IP by a forged header. Defaults to
-#   # loopback and private networks when not configured.
+#   # loopback and private networks when not configured; set an empty list
+#   # to not trust any forwarded headers.
 #   trustedProxies:
 #     - 127.0.0.0/8
 #     - ::1/128

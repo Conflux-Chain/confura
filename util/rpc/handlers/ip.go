@@ -29,19 +29,31 @@ var defaultTrustedProxies = []string{
 var trustedProxies = mustParseTrustedProxies(defaultTrustedProxies)
 
 // MustInitTrustedProxiesFromViper replaces the default trusted proxies with
-// the CIDRs configured by `requestControl.trustedProxies`.
+// the CIDRs configured by `requestControl.trustedProxies`. An explicitly empty
+// list disables trusted proxies, while an absent list keeps the defaults.
 func MustInitTrustedProxiesFromViper() {
-	var cidrs []string
-	viper.MustUnmarshalKey("requestControl.trustedProxies", &cidrs)
-	if len(cidrs) == 0 {
-		return
-	}
-
-	proxies, err := parseTrustedProxies(cidrs)
-	if err != nil {
+	if err := initTrustedProxiesFromViper(); err != nil {
 		logrus.WithError(err).Fatal("Invalid trusted proxies configuration")
 	}
+}
+
+func initTrustedProxiesFromViper() error {
+	var conf struct {
+		TrustedProxies []string
+	}
+	if err := viper.UnmarshalKey("requestControl", &conf); err != nil {
+		return err
+	}
+	if conf.TrustedProxies == nil { // not configured, keep the defaults
+		return nil
+	}
+
+	proxies, err := parseTrustedProxies(conf.TrustedProxies)
+	if err != nil {
+		return err
+	}
 	trustedProxies = proxies
+	return nil
 }
 
 func mustParseTrustedProxies(cidrs []string) []netip.Prefix {
@@ -59,9 +71,26 @@ func parseTrustedProxies(cidrs []string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid trusted proxy CIDR %q: %w", cidr, err)
 		}
-		proxies = append(proxies, prefix.Masked())
+		prefix, err = normalizePrefix(prefix.Masked())
+		if err != nil {
+			return nil, err
+		}
+		proxies = append(proxies, prefix)
 	}
 	return proxies, nil
+}
+
+// normalizePrefix converts an IPv4-mapped IPv6 prefix to its IPv4 prefix
+// because addresses are unmapped before matching. A mapped prefix shorter than
+// 96 bits contains addresses that cannot be represented as IPv4 prefixes.
+func normalizePrefix(prefix netip.Prefix) (netip.Prefix, error) {
+	if !prefix.Addr().Is4In6() {
+		return prefix, nil
+	}
+	if prefix.Bits() < 96 {
+		return netip.Prefix{}, fmt.Errorf("IPv4-mapped prefix %q must be at least 96 bits long", prefix)
+	}
+	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96).Masked(), nil
 }
 
 // GetIPAddress returns the client IP address of the request.
