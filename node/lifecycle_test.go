@@ -53,6 +53,33 @@ func testNodeFactory(group Group, name, url string) (Node, error) {
 	return newTestNode(group, name, url), nil
 }
 
+func TestPoolDeduplicatesNodeNamesWithinBatch(t *testing.T) {
+	setupNodeTest(t)
+	const url = "http://example.org:19001"
+	var created []*testNode
+	p := newNodePool(func(group Group, name, url string) (Node, error) {
+		n := newTestNode(group, name, url)
+		created = append(created, n)
+		return n, nil
+	})
+	defer p.Close()
+
+	for _, group := range []Group{GroupEthHttp, GroupEthLogs} {
+		added, err := p.addNodes(group, url, url, "http://EXAMPLE.org:19001")
+		require.NoError(t, err)
+		require.Len(t, created, 1)
+		require.Equal(t, []string{url}, added)
+	}
+
+	n := created[0]
+	require.Len(t, n.monitors, 2)
+	p.del(GroupEthHttp, url)
+	require.Len(t, n.monitors, 1)
+	require.Zero(t, n.closes.Load())
+	p.del(GroupEthLogs, url)
+	require.EqualValues(t, 1, n.closes.Load())
+}
+
 func TestPoolReleasesSharedNodeAfterLastGroup(t *testing.T) {
 	setupNodeTest(t)
 	p := newNodePool(testNodeFactory)

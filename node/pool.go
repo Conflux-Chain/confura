@@ -46,6 +46,10 @@ func (p *nodePool) addNodes(grp Group, urls ...string) (added []string, err erro
 	if len(urls) == 0 {
 		return nil, nil
 	}
+	// Nodes staged in this batch are not visible to the manager until registration.
+	if len(urls) > 1 {
+		urls = dedupNodeUrls(urls)
+	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
